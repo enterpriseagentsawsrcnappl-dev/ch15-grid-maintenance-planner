@@ -24,8 +24,7 @@ app = FastAPI(
     title="Grid Maintenance Planner with Recovery (ch15)",
     version="0.1.0",
     description="Plans a substation outage as a LangGraph workflow. Each step runs as a task; a failed step runs "
-                "compensation and a revised plan. Switching steps need a recorded supervisor approval. "
-                "PRD: PRD-CH15-GRID-MAINTENANCE-PLANNER.",
+                "compensation and a revised plan. Switching steps need a recorded supervisor approval.",
 )
 
 

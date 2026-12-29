@@ -5,9 +5,61 @@ A failed step runs its compensating action (for example, restoring a feeder), th
 plan that a supervisor must approve. Switching steps never run without a recorded approval. All data is synthetic,
 and nothing here sends a command to a real grid.
 
-PRD: [PRD-CH15-GRID-MAINTENANCE-PLANNER](../../PRDs/PRD-CH15-GRID-MAINTENANCE-PLANNER.md)
-
 This is a teaching exercise for chapter 15. The code runs locally with no AWS credentials. It is not production code.
+
+## Architecture and flow diagrams
+
+Short forms. Full diagrams with notes are in [docs/architecture.md](docs/architecture.md), [docs/request-flow.md](docs/request-flow.md), [docs/agentic-flow.md](docs/agentic-flow.md) and [docs/mcp-agent-invocations.md](docs/mcp-agent-invocations.md).
+
+Components:
+
+```mermaid
+flowchart LR
+    Supervisor["Supervisor (REST)"] --> API["app/main.py FastAPI"]
+    API --> Planner["app/agent.py MaintenancePlanner (LangGraph)"]
+    Planner --> Tools["app/tools.py steps, approval, notices"]
+    Tools --> Store["app/store.py Store"]
+```
+
+Request flow:
+
+```mermaid
+sequenceDiagram
+    participant Client as Operator client
+    participant API as app/main.py
+    participant Planner as MaintenancePlanner
+    Client->>API: POST /v1/plans/plan_id/run
+    API->>Planner: run(plan_id)
+    Planner-->>API: plan state (awaiting_approval or completed)
+    API-->>Client: 200 PlanOut
+```
+
+Agentic flow:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Planned
+    Planned --> NextStep: run
+    NextStep --> AwaitingApproval: switching step, no approval
+    NextStep --> Execute: step pending
+    Execute --> NextStep: completed
+    Execute --> Compensate: failed
+    Compensate --> Replan: compensated
+    Replan --> AwaitingApproval
+    NextStep --> Completed: no step left
+    Completed --> [*]
+```
+
+MCP and tool invocations:
+
+```mermaid
+sequenceDiagram
+    participant Graph as LangGraph execute node
+    participant MCP as app/mcp_server.py (FastMCP)
+    participant Tools as app/tools.py
+    Graph->>Tools: run_action (approval checked for switching steps)
+    MCP->>Tools: plan.status, plan.events, workorder.list
+```
 
 ## Architecture
 
@@ -52,7 +104,7 @@ Key rules:
 - A failure is never reported as success. A timeout is retried a bounded number of times; the step then fails and compensation runs.
 - A step left in `running` (the worker was lost) is run again on resume. A step that already succeeded for that version is not run again.
 - Crew contact details are masked in notices and audit events.
-- LangGraph is used because the PRD has a workflow with an approval gate and saga compensation.
+- LangGraph is used because the workflow has an approval gate and saga compensation.
 
 ## Endpoints
 
@@ -113,7 +165,7 @@ PostgresStore (exercised by the Compose check above).
 Acceptance criteria as tests:
 
 - `test_every_injected_step_failure_leads_to_compensation_and_a_revised_plan`: parametrised over every step of both
-  templates, failing with an error and with a timeout. That is 28 cases, above the 20 in the PRD. Each case checks
+  templates, failing with an error and with a timeout. That is 28 cases, above the 20 required by the acceptance criteria. Each case checks
   the compensations, the revised plan (version 2, `assess_failure` first, awaiting approval) and the crew notice.
 - `test_no_switching_step_runs_without_a_recorded_approval`, and `test_switching_action_refuses_to_run_without_approval` in `test_tools.py`
 - `test_plan_state_can_be_inspected_at_any_time`
